@@ -2,6 +2,7 @@
 
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/browser";
 import { Archive, Check, CheckCircle2, ClipboardCopy, FileText, LoaderCircle, LogOut, ShieldCheck, Upload, X } from "lucide-react";
 import { evidenceFindings, Extraction, Finding, summarySchema } from "@/lib/document-verification";
 import type { z } from "zod";
@@ -14,7 +15,6 @@ type ApplicationRecord = { id: string; status: Status; data?: Extraction; analys
 
 const recordKey = "dhruva-synthetic-records";
 const languageKey = "dhruva-language";
-const sessionKey = "dhruva-demo-session";
 const acceptedTypes = ["application/pdf", "image/jpeg", "image/png"];
 const maxFile = 10 * 1024 * 1024;
 const maxTotal = 30 * 1024 * 1024;
@@ -65,11 +65,19 @@ export default function Home() {
   const t = text[language];
 
   useEffect(() => {
-    if (localStorage.getItem(sessionKey) !== "authenticated") { router.replace("/login"); return; }
+    let active = true;
     const storedLanguage = localStorage.getItem(languageKey);
     if (storedLanguage === "en" || storedLanguage === "te") setLanguage(storedLanguage);
-    try { const saved = JSON.parse(localStorage.getItem(recordKey) || "[]"); if (Array.isArray(saved)) setRecords(saved); } catch { localStorage.removeItem(recordKey); }
-    setAuthorized(true); setHydrated(true);
+    void (async () => {
+      try {
+        const result = await createClient().auth.getUser();
+        if (!active) return;
+        if (!result.data.user) { router.replace("/login"); return; }
+        try { const saved = JSON.parse(localStorage.getItem(recordKey) || "[]"); if (Array.isArray(saved)) setRecords(saved); } catch { localStorage.removeItem(recordKey); }
+        setAuthorized(true); setHydrated(true);
+      } catch { if (active) router.replace("/login"); }
+    })();
+    return () => { active = false; };
   }, [router]);
 
   const persist = (next: ApplicationRecord[] | ((current: ApplicationRecord[]) => ApplicationRecord[])) => setRecords((current) => {
@@ -79,7 +87,7 @@ export default function Home() {
   });
   const appendHistory = (id: string, event: HistoryEvent, detail?: string, patch: Partial<ApplicationRecord> = {}) => persist((current) => current.map((record) => record.id === id ? { ...record, ...patch, updatedAt: now(), history: [...record.history, { at: now(), event, detail }] } : record));
   const switchLanguage = () => setLanguage((current) => { const next = current === "te" ? "en" : "te"; localStorage.setItem(languageKey, next); return next; });
-  const logout = () => { localStorage.removeItem(sessionKey); setFiles([]); setData(null); setAnalysis(null); router.replace("/login"); };
+  const logout = async () => { await createClient().auth.signOut(); setFiles([]); setData(null); setAnalysis(null); router.replace("/login"); router.refresh(); };
   const reset = () => { setSelectedId(null); setStage(1); setFiles([]); setData(null); setAnalysis(null); setConfirmed(false); setDecision(""); setMessage(""); setError(""); };
 
   const ensureIntake = () => {

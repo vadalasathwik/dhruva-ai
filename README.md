@@ -10,7 +10,7 @@ Telugu-first AI-assisted officer workflow for preliminary scrutiny of electricit
 - Zod-validated fact extraction, document references, missing/duplicate recognition, and deterministic verification rules.
 - AI evidence explanation and bilingual final assessment. Officers retain final approve, return, and reject decisions.
 - Synthetic/demo application records, statistics, recent applications, activity history, archive, and copy-message actions stored locally. Uploaded files and real document contents are never stored in local storage.
-- Demo-only local authentication, isolated for later replacement with Supabase Auth.
+- Supabase email/password officer authentication with server-readable SSR cookies, protected dashboard/API routes, and no public registration flow.
 
 ## Architecture
 
@@ -19,13 +19,14 @@ Telugu-first AI-assisted officer workflow for preliminary scrutiny of electricit
 - `app/api/generate-summary` produces the bilingual officer-facing assessment from extraction findings.
 - `lib/document-verification.ts` defines extraction Zod schemas and deterministic evidence rules.
 - `lib/gemini.ts` keeps credentials server-side, verifies and caches the configured model, maps sanitized provider failures, and applies one bounded retry only to transient 5xx inference failures.
+- `lib/supabase/browser.ts`, `lib/supabase/server.ts`, and `proxy.ts` implement the official Supabase SSR cookie flow. Only the browser-safe project URL and publishable key are used; no service-role key is required.
 
 ## Local setup
 
 1. Install dependencies: `npm install`.
-2. Copy `.env.example` to `.env.local` and set a server-side Gemini key.
+2. Copy `.env.example` to `.env.local`, set a server-side Gemini key, and set the Supabase project URL and publishable key.
 3. Start the app: `npm run dev`.
-4. Open `http://localhost:3000`, use any non-empty username/email and password in the local demo login, then upload the synthetic Case PDFs from `test-documents`.
+4. Open `http://localhost:3000`, then sign in with an officer email/password account created in Supabase Auth before uploading the synthetic Case PDFs from `test-documents`.
 
 ```bash
 cp .env.example .env.local

@@ -1,8 +1,10 @@
 import { extractionSchema, summarySchema } from "@/lib/document-verification";
 import { createGeminiClient, geminiFailure, getVerifiedModel, GeminiServiceError, withTransientGeminiRetry } from "@/lib/gemini";
+import { getAuthenticatedUser } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    if (!await getAuthenticatedUser()) return Response.json({ error: "Authentication required." }, { status: 401 });
     if (!process.env.GEMINI_API_KEY) return Response.json({ error: "Gemini is not configured." }, { status: 503 });
     const payload = await request.json(); const extraction = extractionSchema.parse(payload.extraction);
     const ai = createGeminiClient(); const model = await getVerifiedModel(ai);
