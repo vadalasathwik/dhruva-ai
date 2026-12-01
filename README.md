@@ -34,6 +34,10 @@ cp .env.example .env.local
 
 The configured model must be available to the supplied key and support `generateContent` with PDF input. The current local configuration uses `gemini-3.5-flash-lite`; do not commit real API credentials.
 
+## Supabase database migration
+
+Apply [supabase/migrations/20261201130000_application_persistence.sql](supabase/migrations/20261201130000_application_persistence.sql) once in the Supabase Dashboard **SQL Editor** for the Tokyo project. The current application uses only the publishable key, so it intentionally cannot run DDL from the browser. The migration creates the RLS-protected `applications`, `documents`, and append-only `activity_logs` tables plus the atomic final-decision RPC. No uploaded document bytes are persisted.
+
 ## Testing status
 
 Completed locally on 1 December 2026:

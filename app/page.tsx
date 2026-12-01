@@ -1,19 +1,15 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import { archiveApplication, createPendingApplication, loadApplications, recordFinalDecision, saveAnalysis, saveAnalysisSummary, saveCorrections } from "@/lib/application-persistence";
+import type { ApplicationRecord, Status } from "@/lib/application-persistence";
 import { Archive, Check, CheckCircle2, ClipboardCopy, FileText, LoaderCircle, LogOut, ShieldCheck, Upload, X } from "lucide-react";
 import { evidenceFindings, Extraction, Finding, summarySchema } from "@/lib/document-verification";
 import type { z } from "zod";
 
 type Language = "te" | "en";
-type Status = "pending" | "approved" | "returned" | "rejected";
-type HistoryEvent = "intake" | "analysis" | "corrections" | "decision" | "archived";
-type HistoryItem = { at: string; event: HistoryEvent; decision?: Status; detail?: string };
-type ApplicationRecord = { id: string; status: Status; data?: Extraction; analysis?: z.infer<typeof summarySchema>; message?: string; history: HistoryItem[]; createdAt: string; updatedAt: string; archived?: boolean };
-
-const recordKey = "dhruva-synthetic-records";
 const languageKey = "dhruva-language";
 const acceptedTypes = ["application/pdf", "image/jpeg", "image/png"];
 const maxFile = 10 * 1024 * 1024;
@@ -42,7 +38,6 @@ const text = {
   },
 } as const;
 
-function now() { return new Date().toLocaleString(); }
 function fallbackExplanation(findings: ReturnType<typeof evidenceFindings>) { const unresolved = findings.filter((finding) => finding.critical && finding.state !== "match"); return unresolved.length ? unresolved.map((finding) => `${finding.label}: ${finding.explanation}`).join(" ") : "All critical deterministic checks currently match."; }
 
 export default function Home() {
@@ -64,6 +59,11 @@ export default function Home() {
   const [error, setError] = useState("");
   const t = text[language];
 
+  const refreshRecords = useCallback(async () => {
+    const saved = await loadApplications();
+    setRecords(saved);
+  }, []);
+
   useEffect(() => {
     let active = true;
     const storedLanguage = localStorage.getItem(languageKey);
@@ -73,51 +73,47 @@ export default function Home() {
         const result = await createClient().auth.getUser();
         if (!active) return;
         if (!result.data.user) { router.replace("/login"); return; }
-        try { const saved = JSON.parse(localStorage.getItem(recordKey) || "[]"); if (Array.isArray(saved)) setRecords(saved); } catch { localStorage.removeItem(recordKey); }
+        await refreshRecords();
+        localStorage.removeItem("dhruva-synthetic-records");
+        if (!active) return;
         setAuthorized(true); setHydrated(true);
-      } catch { if (active) router.replace("/login"); }
+      } catch { if (active) { setError("Unable to load saved applications."); setAuthorized(true); setHydrated(true); } }
     })();
     return () => { active = false; };
-  }, [router]);
+  }, [refreshRecords, router]);
 
-  const persist = (next: ApplicationRecord[] | ((current: ApplicationRecord[]) => ApplicationRecord[])) => setRecords((current) => {
-    const value = typeof next === "function" ? next(current) : next;
-    localStorage.setItem(recordKey, JSON.stringify(value));
-    return value;
-  });
-  const appendHistory = (id: string, event: HistoryEvent, detail?: string, patch: Partial<ApplicationRecord> = {}) => persist((current) => current.map((record) => record.id === id ? { ...record, ...patch, updatedAt: now(), history: [...record.history, { at: now(), event, detail }] } : record));
   const switchLanguage = () => setLanguage((current) => { const next = current === "te" ? "en" : "te"; localStorage.setItem(languageKey, next); return next; });
   const logout = async () => { await createClient().auth.signOut(); setFiles([]); setData(null); setAnalysis(null); router.replace("/login"); router.refresh(); };
   const reset = () => { setSelectedId(null); setStage(1); setFiles([]); setData(null); setAnalysis(null); setConfirmed(false); setDecision(""); setMessage(""); setError(""); };
 
-  const ensureIntake = () => {
+  const ensureIntake = async () => {
     if (selectedId) return selectedId;
-    const id = crypto.randomUUID(); const timestamp = now();
-    persist((current) => [{ id, status: "pending", createdAt: timestamp, updatedAt: timestamp, history: [{ at: timestamp, event: "intake" }] }, ...current]);
-    setSelectedId(id); return id;
+    const id = await createPendingApplication();
+    setSelectedId(id); await refreshRecords(); return id;
   };
-  const addFiles = (list: FileList | null) => {
+  const addFiles = async (list: FileList | null) => {
     if (!list) return;
     const next = [...files, ...Array.from(list)];
     if (next.some((file) => !acceptedTypes.includes(file.type) || !file.size || file.size > maxFile) || next.reduce((total, file) => total + file.size, 0) > maxTotal) { setError(t.invalidFiles); return; }
-    ensureIntake(); setFiles(next); setError("");
+    try { await ensureIntake(); setFiles(next); setError(""); } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to create the pending application."); }
   };
   const requestSummary = async (extraction: Extraction, applicationId = selectedId) => {
     try {
       const response = await fetch("/api/generate-summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ extraction }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error || "Summary generation failed.");
       const parsed = summarySchema.parse(body); setAnalysis(parsed);
-      if (applicationId) persist((current) => current.map((record) => record.id === applicationId ? { ...record, analysis: parsed, updatedAt: now() } : record));
+      if (applicationId) { await saveAnalysisSummary(applicationId, parsed); await refreshRecords(); }
     } catch (caught) { setError(caught instanceof Error ? caught.message : "AI summary unavailable."); }
   };
   const analyze = async () => {
-    if (!files.length) return; const applicationId = ensureIntake(); setBusy(true); setError("");
+    if (!files.length) return; setBusy(true); setError("");
     try {
+      const applicationId = await ensureIntake();
       const form = new FormData(); files.forEach((file) => form.append("documents", file));
       const response = await fetch("/api/verify-documents", { method: "POST", body: form });
       const body = await response.json(); if (!response.ok) throw new Error(body.error || "Document analysis failed.");
       const extraction = body.extraction as Extraction; setData(extraction); setStage(2);
-      appendHistory(applicationId, "analysis", undefined, { data: extraction });
+      await saveAnalysis(applicationId, extraction, files); await refreshRecords();
       await requestSummary(extraction, applicationId);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Document analysis failed."); } finally { setBusy(false); }
   };
@@ -129,18 +125,22 @@ export default function Home() {
     if (choice === "returned") setMessage(analysis?.suggestedCorrectionReason || `${t.returnMessage}${blocked.map((finding) => finding.label).join(", ") || t.classifications}.`);
     if (choice === "rejected") setMessage(blocked.length ? `${t.rejectMessage}${blocked.map((finding) => finding.label).join(", ")}.` : t.rejectionRequired);
   };
-  const confirmEvidence = (checked: boolean) => {
+  const confirmEvidence = async (checked: boolean) => {
     setConfirmed(checked);
-    if (checked && data && selectedId) appendHistory(selectedId, "corrections", undefined, { data });
+    if (checked && data && selectedId) {
+      try { await saveCorrections(selectedId, data); await refreshRecords(); }
+      catch (caught) { setConfirmed(false); setError(caught instanceof Error ? caught.message : "Unable to save officer corrections."); }
+    }
   };
-  const recordDecision = () => {
+  const recordDecision = async () => {
     if (!selectedId || !data || !decision || !message.trim() || saving) return;
     setSaving(true);
-    appendHistory(selectedId, "decision", undefined, { data, analysis: analysis || undefined, status: decision, message: message.trim() });
-    window.setTimeout(() => { setSaving(false); reset(); }, 100);
+    try { await recordFinalDecision(selectedId, decision as Exclude<Status, "pending">, message.trim(), data, analysis); await refreshRecords(); reset(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to record the final decision."); }
+    finally { setSaving(false); }
   };
-  const openRecord = (record: ApplicationRecord) => { setSelectedId(record.id); setFiles([]); setData(record.data || null); setAnalysis(record.analysis || null); setConfirmed(Boolean(record.data)); setDecision(record.status === "pending" ? "" : record.status); setMessage(record.message || ""); setStage(record.data ? 2 : 1); setError(""); };
-  const archive = (id: string) => appendHistory(id, "archived", undefined, { archived: true });
+  const openRecord = (record: ApplicationRecord) => { setSelectedId(record.id); setFiles([]); setData(record.data || null); setAnalysis(record.analysis || null); setConfirmed(Boolean(record.data)); setDecision(record.status === "pending" ? "" : record.status); setMessage(record.message || ""); setStage(record.data ? record.workflowStage : 1); setError(""); };
+  const archive = async (id: string) => { try { await archiveApplication(id); await refreshRecords(); } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to archive the application."); } };
   const visibleRecords = records.filter((record) => !record.archived);
   const counts = useMemo(() => { const active = records.filter((record) => !record.archived); return { total: active.length, pending: active.filter((record) => record.status === "pending").length, approved: active.filter((record) => record.status === "approved").length, returned: active.filter((record) => record.status === "returned").length, rejected: active.filter((record) => record.status === "rejected").length }; }, [records]);
   const selected = records.find((record) => record.id === selectedId);
