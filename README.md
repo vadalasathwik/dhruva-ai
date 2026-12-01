@@ -38,6 +38,8 @@ The configured model must be available to the supplied key and support `generate
 
 Apply [supabase/migrations/20261201130000_application_persistence.sql](supabase/migrations/20261201130000_application_persistence.sql) once in the Supabase Dashboard **SQL Editor** for the Tokyo project. The current application uses only the publishable key, so it intentionally cannot run DDL from the browser. The migration creates the RLS-protected `applications`, `documents`, and append-only `activity_logs` tables plus the atomic final-decision RPC. No uploaded document bytes are persisted.
 
+Apply [supabase/migrations/20261201140000_private_application_documents.sql](supabase/migrations/20261201140000_private_application_documents.sql) next in the same SQL Editor. It creates the private `application-documents` bucket, restricts file type and size, adds exact officer/application/document-path Storage policies, and extends document metadata with private storage paths and upload state. The app never creates public object URLs; it uploads/downloads only through authenticated Storage requests.
+
 ## Testing status
 
 Completed locally on 1 December 2026:
