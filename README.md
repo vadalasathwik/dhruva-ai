@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ధృవ AI (Dhruva AI)
 
-## Getting Started
+Telugu-first AI-assisted officer workflow for preliminary scrutiny of electricity consumer name-transfer requests following a property purchase (విద్యుత్ వినియోగదారు పేరు మార్పు). It is a local MVP, not an official decision system.
 
-First, run the development server:
+## Features
+
+- Responsive Telugu/English officer dashboard; Telugu is the default.
+- A single multi-file intake control for PDF, JPG, JPEG, and PNG documents.
+- Server-side Gemini classification of application forms, electricity bills, address proofs, ownership evidence, and unknown documents.
+- Zod-validated fact extraction, document references, missing/duplicate recognition, and deterministic verification rules.
+- AI evidence explanation and bilingual final assessment. Officers retain final approve, return, and reject decisions.
+- Synthetic/demo application records, statistics, recent applications, activity history, archive, and copy-message actions stored locally. Uploaded files and real document contents are never stored in local storage.
+- Demo-only local authentication, isolated for later replacement with Supabase Auth.
+
+## Architecture
+
+- Next.js App Router front end and route handlers.
+- `app/api/verify-documents` validates uploads and submits untrusted document content to Gemini from the server only.
+- `app/api/generate-summary` produces the bilingual officer-facing assessment from extraction findings.
+- `lib/document-verification.ts` defines extraction Zod schemas and deterministic evidence rules.
+- `lib/gemini.ts` keeps credentials server-side, verifies and caches the configured model, maps sanitized provider failures, and applies one bounded retry only to transient 5xx inference failures.
+
+## Local setup
+
+1. Install dependencies: `npm install`.
+2. Copy `.env.example` to `.env.local` and set a server-side Gemini key.
+3. Start the app: `npm run dev`.
+4. Open `http://localhost:3000`, use any non-empty username/email and password in the local demo login, then upload the synthetic Case PDFs from `test-documents`.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The configured model must be available to the supplied key and support `generateContent` with PDF input. The current local configuration uses `gemini-3.5-flash-lite`; do not commit real API credentials.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Testing status
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Completed locally on 1 December 2026:
 
-## Learn More
+- Real configured-model discovery and minimal Gemini text generation.
+- Live Case 1 four-PDF upload in randomized order: HTTP 200, all four document categories identified, extraction returned.
+- Live summary request: HTTP 200 with English and Telugu explanation fields.
+- `npm run lint` and `npm run build` pass.
 
-To learn more about Next.js, take a look at the following resources:
+## Security and decision boundaries
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`.env*`, dependencies, build output, logs, private uploads, and ordinary image/PDF documents are ignored by Git. The synthetic fixtures in `test-documents` are explicitly retained for local testing. Do not add real personal documents, secrets, or production credentials to the repository.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Matching addresses do not prove ownership or document authenticity. Approval represents preliminary document scrutiny only; the officer always makes the final decision.

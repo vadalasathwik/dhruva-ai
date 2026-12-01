@@ -1,69 +1,161 @@
-import Image from "next/image";
+"use client";
+
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Archive, Check, CheckCircle2, ClipboardCopy, FileText, LoaderCircle, LogOut, ShieldCheck, Upload, X } from "lucide-react";
+import { evidenceFindings, Extraction, Finding, summarySchema } from "@/lib/document-verification";
+import type { z } from "zod";
+
+type Language = "te" | "en";
+type Status = "pending" | "approved" | "returned" | "rejected";
+type HistoryEvent = "intake" | "analysis" | "corrections" | "decision" | "archived";
+type HistoryItem = { at: string; event: HistoryEvent; decision?: Status; detail?: string };
+type ApplicationRecord = { id: string; status: Status; data?: Extraction; analysis?: z.infer<typeof summarySchema>; message?: string; history: HistoryItem[]; createdAt: string; updatedAt: string; archived?: boolean };
+
+const recordKey = "dhruva-synthetic-records";
+const languageKey = "dhruva-language";
+const sessionKey = "dhruva-demo-session";
+const acceptedTypes = ["application/pdf", "image/jpeg", "image/png"];
+const maxFile = 10 * 1024 * 1024;
+const maxTotal = 30 * 1024 * 1024;
+
+const text = {
+  te: {
+    brand: "ధృవ AI", dashboard: "అధికారి డ్యాష్‌బోర్డ్", heading: "విద్యుత్ వినియోగదారు పేరు మార్పు", description: "ఆస్తి కొనుగోలు ఆధారంగా ప్రాథమిక పత్రాల పరిశీలన కార్యప్రవాహం.", logout: "లాగ్ అవుట్",
+    total: "మొత్తం దరఖాస్తులు", pending: "పెండింగ్", approved: "ఆమోదించినవి", returned: "సవరణకు పంపినవి", rejected: "తిరస్కరించినవి",
+    intake: "దరఖాస్తు నమోదు", verification: "ఆధారాల పరిశీలన", final: "తుది నిర్ణయం", uploadTitle: "పత్రాలను ఎంచుకోండి లేదా ఇక్కడకు లాగండి", uploadHint: "PDF, JPG, JPEG లేదా PNG · ఒక్కో ఫైల్ 10 MB వరకు · మొత్తం 30 MB వరకు", choose: "ఫైళ్లను ఎంచుకోండి", analyze: "AI తో విశ్లేషించండి", analyzing: "విశ్లేషిస్తోంది…", retry: "మళ్లీ ప్రయత్నించండి",
+    extracted: "తీసుకున్న సమాచారం", classifications: "పత్రాల వర్గీకరణ", finding: "పరిశీలన ఫలితాలు", field: "నియమం", values: "విలువలు", result: "ఫలితం", evidence: "AI ఆధారాల వివరణ", fallback: "నియమాల ఆధారంగా వివరణ అందుబాటులో ఉంది.", confirm: "ఆధారాల ఫలితాలను నేను సమీక్షించాను మరియు సవరణలను నిర్ధారించాను.", continue: "కొనసాగించండి",
+    assessment: "AI తుది పరిశీలన", preliminary: "ఆమోదం కేవలం ప్రాథమిక పత్రాల పరిశీలన మాత్రమే; ఇది యాజమాన్యాన్ని లేదా పత్రాల ప్రామాణికతను నిర్ధారించదు.", blocked: "ఆమోదాన్ని నిరోధిస్తున్న నియమాలు", ready: "ప్రాథమిక ఆమోదానికి కీలక నియమాలు సిద్ధంగా ఉన్నాయి.", approve: "ప్రాథమికంగా ఆమోదించండి", return: "సవరణకు పంపండి", reject: "తిరస్కరించండి", message: "దరఖాస్తుదారునికి సందేశం", record: "నిర్ణయాన్ని నమోదు చేయండి", saving: "నమోదు చేస్తోంది…", approvedMessage: "అధికారి సమీక్ష తర్వాత ప్రాథమిక పత్రాల పరిశీలన ఆమోదించబడింది. ఇది యాజమాన్యాన్ని లేదా పత్రాల ప్రామాణికతను నిర్ధారించదు.", returnMessage: "దయచేసి ఈ ఆధారాలను సరిచేయండి లేదా స్పష్టం చేయండి: ", rejectMessage: "అధికారి పరిష్కరించని ఆధారాలను గుర్తించారు: ", rejectionRequired: "తిరస్కరణకు ఆధారమైన కారణాలను అధికారి నమోదు చేయాలి.", invalidFiles: "PDF, JPG, JPEG లేదా PNG ఫైళ్లు మాత్రమే అనుమతించబడతాయి; ఒక్కో ఫైల్ 10 MB, మొత్తం 30 MB వరకు.",
+    recent: "ఇటీవలి దరఖాస్తులు", history: "దరఖాస్తు చరిత్ర", applicationId: "దరఖాస్తు ఐడి", applicant: "దరఖాస్తుదారు", service: "సర్వీస్ నంబర్", status: "స్థితి", updated: "నవీకరించిన సమయం", actions: "చర్యలు", viewEdit: "చూడండి / సవరించండి", archive: "భద్రపరచండి", copy: "సందేశాన్ని కాపీ చేయండి", none: "ఇంకా దరఖాస్తులు లేవు.", activeHistory: "సక్రియ దరఖాస్తు చరిత్ర", noActiveHistory: "సక్రియ దరఖాస్తు చరిత్ర ఇంకా లేదు.", unknown: "తెలియదు", match: "సరిపోలింది", mismatch: "భిన్నం", missing: "లభించలేదు", review: "సమీక్షించండి",
+    currentConsumer: "ప్రస్తుత వినియోగదారు", proposedConsumer: "ప్రతిపాదిత వినియోగదారు", transferReason: "పేరు మార్పు కారణం", requestedService: "అభ్యర్థించిన సేవ", applicationService: "దరఖాస్తు సర్వీస్ నంబర్", billService: "బిల్లు సర్వీస్ నంబర్", propertyPurchaser: "ఆస్తి కొనుగోలుదారు", supplyAddress: "విద్యుత్ సరఫరా చిరునామా", residentialAddress: "నివాస చిరునామా", propertyAddress: "ఆస్తి చిరునామా",
+    event: { intake: "దరఖాస్తు నమోదు ప్రారంభమైంది; ఫైళ్లు స్థానికంగా నిల్వ చేయబడవు.", analysis: "AI పత్ర విశ్లేషణ పూర్తయింది.", corrections: "అధికారి సవరణలు మరియు ఆధారాల పరిశీలన నిర్ధారించబడ్డాయి.", decision: "అధికారి నిర్ణయం నమోదు చేశారు", archived: "దరఖాస్తు భద్రపరచబడింది." },
+  },
+  en: {
+    brand: "Dhruva AI", dashboard: "Officer dashboard", heading: "Electricity consumer name transfer", description: "Preliminary document-scrutiny workflow for a property-purchase transfer.", logout: "Log out",
+    total: "Total applications", pending: "Pending", approved: "Approved", returned: "Returned", rejected: "Rejected",
+    intake: "Application intake", verification: "Evidence verification", final: "Final decision", uploadTitle: "Choose or drop documents here", uploadHint: "PDF, JPG, JPEG or PNG · 10 MB per file · 30 MB total", choose: "Choose files", analyze: "Analyze with AI", analyzing: "Analyzing…", retry: "Retry",
+    extracted: "Extracted information", classifications: "Document classification", finding: "Verification findings", field: "Rule", values: "Values", result: "Result", evidence: "AI evidence explanation", fallback: "A rule-based explanation is available from the verification findings.", confirm: "I have reviewed the evidence findings and confirmed any corrections.", continue: "Continue",
+    assessment: "AI final assessment", preliminary: "Approval represents preliminary document scrutiny only; it does not establish ownership or document authenticity.", blocked: "Rules blocking approval", ready: "Critical rules are ready for preliminary approval.", approve: "Approve preliminarily", return: "Return for correction", reject: "Reject", message: "Applicant-facing message", record: "Record decision", saving: "Recording…", approvedMessage: "Preliminary document scrutiny has been approved after officer review. This does not establish ownership or document authenticity.", returnMessage: "Please correct or clarify: ", rejectMessage: "The officer found unresolved evidence: ", rejectionRequired: "Officer must enter evidence-based grounds before rejection.", invalidFiles: "Only PDF, JPG, JPEG, or PNG files up to 10 MB each and 30 MB in total are accepted.",
+    recent: "Recent applications", history: "Application history", applicationId: "Application ID", applicant: "Applicant", service: "Service number", status: "Status", updated: "Updated", actions: "Actions", viewEdit: "View / Edit", archive: "Archive", copy: "Copy message", none: "No applications have been recorded yet.", activeHistory: "Active application history", noActiveHistory: "There is no active application history yet.", unknown: "Unknown", match: "Match", mismatch: "Mismatch", missing: "Missing", review: "Review",
+    currentConsumer: "Current consumer", proposedConsumer: "Proposed consumer", transferReason: "Transfer reason", requestedService: "Requested service", applicationService: "Application service number", billService: "Bill service number", propertyPurchaser: "Property purchaser", supplyAddress: "Electricity supply address", residentialAddress: "Residential address", propertyAddress: "Property address",
+    event: { intake: "Application intake started; uploaded files are not stored locally.", analysis: "AI document analysis completed.", corrections: "Officer corrections and evidence review confirmed.", decision: "Officer decision recorded", archived: "Application archived." },
+  },
+} as const;
+
+function now() { return new Date().toLocaleString(); }
+function fallbackExplanation(findings: ReturnType<typeof evidenceFindings>) { const unresolved = findings.filter((finding) => finding.critical && finding.state !== "match"); return unresolved.length ? unresolved.map((finding) => `${finding.label}: ${finding.explanation}`).join(" ") : "All critical deterministic checks currently match."; }
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+  const router = useRouter();
+  const [authorized, setAuthorized] = useState(false);
+  const [language, setLanguage] = useState<Language>("te");
+  const [records, setRecords] = useState<ApplicationRecord[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [stage, setStage] = useState(1);
+  const [files, setFiles] = useState<File[]>([]);
+  const [data, setData] = useState<Extraction | null>(null);
+  const [analysis, setAnalysis] = useState<z.infer<typeof summarySchema> | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [decision, setDecision] = useState<Status | "">("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const t = text[language];
+
+  useEffect(() => {
+    if (localStorage.getItem(sessionKey) !== "authenticated") { router.replace("/login"); return; }
+    const storedLanguage = localStorage.getItem(languageKey);
+    if (storedLanguage === "en" || storedLanguage === "te") setLanguage(storedLanguage);
+    try { const saved = JSON.parse(localStorage.getItem(recordKey) || "[]"); if (Array.isArray(saved)) setRecords(saved); } catch { localStorage.removeItem(recordKey); }
+    setAuthorized(true); setHydrated(true);
+  }, [router]);
+
+  const persist = (next: ApplicationRecord[] | ((current: ApplicationRecord[]) => ApplicationRecord[])) => setRecords((current) => {
+    const value = typeof next === "function" ? next(current) : next;
+    localStorage.setItem(recordKey, JSON.stringify(value));
+    return value;
+  });
+  const appendHistory = (id: string, event: HistoryEvent, detail?: string, patch: Partial<ApplicationRecord> = {}) => persist((current) => current.map((record) => record.id === id ? { ...record, ...patch, updatedAt: now(), history: [...record.history, { at: now(), event, detail }] } : record));
+  const switchLanguage = () => setLanguage((current) => { const next = current === "te" ? "en" : "te"; localStorage.setItem(languageKey, next); return next; });
+  const logout = () => { localStorage.removeItem(sessionKey); setFiles([]); setData(null); setAnalysis(null); router.replace("/login"); };
+  const reset = () => { setSelectedId(null); setStage(1); setFiles([]); setData(null); setAnalysis(null); setConfirmed(false); setDecision(""); setMessage(""); setError(""); };
+
+  const ensureIntake = () => {
+    if (selectedId) return selectedId;
+    const id = crypto.randomUUID(); const timestamp = now();
+    persist((current) => [{ id, status: "pending", createdAt: timestamp, updatedAt: timestamp, history: [{ at: timestamp, event: "intake" }] }, ...current]);
+    setSelectedId(id); return id;
+  };
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const next = [...files, ...Array.from(list)];
+    if (next.some((file) => !acceptedTypes.includes(file.type) || !file.size || file.size > maxFile) || next.reduce((total, file) => total + file.size, 0) > maxTotal) { setError(t.invalidFiles); return; }
+    ensureIntake(); setFiles(next); setError("");
+  };
+  const requestSummary = async (extraction: Extraction, applicationId = selectedId) => {
+    try {
+      const response = await fetch("/api/generate-summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ extraction }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || "Summary generation failed.");
+      const parsed = summarySchema.parse(body); setAnalysis(parsed);
+      if (applicationId) persist((current) => current.map((record) => record.id === applicationId ? { ...record, analysis: parsed, updatedAt: now() } : record));
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "AI summary unavailable."); }
+  };
+  const analyze = async () => {
+    if (!files.length) return; const applicationId = ensureIntake(); setBusy(true); setError("");
+    try {
+      const form = new FormData(); files.forEach((file) => form.append("documents", file));
+      const response = await fetch("/api/verify-documents", { method: "POST", body: form });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || "Document analysis failed.");
+      const extraction = body.extraction as Extraction; setData(extraction); setStage(2);
+      appendHistory(applicationId, "analysis", undefined, { data: extraction });
+      await requestSummary(extraction, applicationId);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Document analysis failed."); } finally { setBusy(false); }
+  };
+  const findings = data ? evidenceFindings(data) : [];
+  const blocked = findings.filter((finding) => finding.critical && finding.state !== "match");
+  const chooseDecision = (choice: Status) => {
+    setDecision(choice);
+    if (choice === "approved") setMessage(t.approvedMessage);
+    if (choice === "returned") setMessage(analysis?.suggestedCorrectionReason || `${t.returnMessage}${blocked.map((finding) => finding.label).join(", ") || t.classifications}.`);
+    if (choice === "rejected") setMessage(blocked.length ? `${t.rejectMessage}${blocked.map((finding) => finding.label).join(", ")}.` : t.rejectionRequired);
+  };
+  const confirmEvidence = (checked: boolean) => {
+    setConfirmed(checked);
+    if (checked && data && selectedId) appendHistory(selectedId, "corrections", undefined, { data });
+  };
+  const recordDecision = () => {
+    if (!selectedId || !data || !decision || !message.trim() || saving) return;
+    setSaving(true);
+    appendHistory(selectedId, "decision", undefined, { data, analysis: analysis || undefined, status: decision, message: message.trim() });
+    window.setTimeout(() => { setSaving(false); reset(); }, 100);
+  };
+  const openRecord = (record: ApplicationRecord) => { setSelectedId(record.id); setFiles([]); setData(record.data || null); setAnalysis(record.analysis || null); setConfirmed(Boolean(record.data)); setDecision(record.status === "pending" ? "" : record.status); setMessage(record.message || ""); setStage(record.data ? 2 : 1); setError(""); };
+  const archive = (id: string) => appendHistory(id, "archived", undefined, { archived: true });
+  const visibleRecords = records.filter((record) => !record.archived);
+  const counts = useMemo(() => { const active = records.filter((record) => !record.archived); return { total: active.length, pending: active.filter((record) => record.status === "pending").length, approved: active.filter((record) => record.status === "approved").length, returned: active.filter((record) => record.status === "returned").length, rejected: active.filter((record) => record.status === "rejected").length }; }, [records]);
+  const selected = records.find((record) => record.id === selectedId);
+  if (!authorized || !hydrated) return null;
+
+  return <main className="min-h-screen bg-slate-100">
+    <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6"><div className="flex items-center gap-2"><span className="brand-mark flex h-9 w-9">ధ</span><span><b>{t.brand}</b><small className="block text-slate-500">Dhruva AI</small></span></div><div className="flex gap-2"><button className="lang-toggle" onClick={switchLanguage}>{language === "te" ? "EN" : "తె"}</button><button className="icon-button" onClick={logout}><LogOut size={17}/>{t.logout}</button></div></div></header>
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <section className="mb-5"><p className="eyebrow">{t.dashboard}</p><h1 className="text-2xl font-semibold">{t.heading}</h1><p className="text-slate-500">{t.description}</p></section>
+      <div className="stats"><Stat label={t.total} value={counts.total}/><Stat label={t.pending} value={counts.pending}/><Stat label={t.approved} value={counts.approved}/><Stat label={t.returned} value={counts.returned}/><Stat label={t.rejected} value={counts.rejected}/></div>
+      <section className="panel mt-5"><nav className="stages">{[t.intake, t.verification, t.final].map((label, index) => <button key={label} disabled={index + 1 > stage} onClick={() => setStage(index + 1)} className={stage === index + 1 ? "active" : stage > index + 1 ? "done" : ""}><span>{stage > index + 1 ? <Check size={15}/> : index + 1}</span>{label}</button>)}</nav><div className="stage">
+        {stage === 1 && <><h2>{t.intake}</h2><p className="muted">{t.uploadHint}</p><label className="upload-box" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}><Upload className="text-teal-700"/><b>{t.uploadTitle}</b><small>{t.uploadHint}</small><span className="secondary cursor-pointer"><Upload size={16}/>{t.choose}<input className="hidden" type="file" multiple accept=".pdf,.jpg,.jpeg,.png" onChange={(event: ChangeEvent<HTMLInputElement>) => addFiles(event.target.files)}/></span></label>{files.map((file, index) => <div className="selected-file mt-2" key={`${file.name}-${index}`}><FileText size={16}/><span>{file.name}</span><button aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, item) => item !== index))}><X size={16}/></button></div>)}<ErrorNotice message={error} retry={analyze} retryLabel={t.retry}/><button className="primary ml-auto mt-5" disabled={!files.length || busy} onClick={analyze}>{busy ? <LoaderCircle className="animate-spin" size={18}/> : <ShieldCheck size={18}/>} {busy ? t.analyzing : t.analyze}</button></>}
+        {stage === 2 && data && <><h2>{t.verification}</h2><p className="muted">{t.preliminary}</p><h3 className="mt-4 font-semibold">{t.extracted}</h3><div className="details mt-3"><Editable label={t.requestedService} value={data.requestedService} onChange={(value) => setData({ ...data, requestedService: value || null })}/><Editable label={t.transferReason} value={data.transferReason} onChange={(value) => setData({ ...data, transferReason: value || null })}/><Editable label={t.currentConsumer} value={data.currentConsumerName} onChange={(value) => setData({ ...data, currentConsumerName: value || null })}/><Editable label={t.proposedConsumer} value={data.proposedConsumerName || data.applicantName} onChange={(value) => setData({ ...data, proposedConsumerName: value || null, applicantName: value || null })}/><Editable label={t.applicationService} value={data.applicationServiceNumber} onChange={(value) => setData({ ...data, applicationServiceNumber: value || null })}/><Editable label={t.billService} value={data.serviceNumber} onChange={(value) => setData({ ...data, serviceNumber: value || null })}/><Editable label={t.propertyPurchaser} value={data.propertyPurchaserName} onChange={(value) => setData({ ...data, propertyPurchaserName: value || null })}/><Editable label={t.supplyAddress} value={data.supplyAddress.fullAddress} onChange={(value) => setData({ ...data, supplyAddress: { ...data.supplyAddress, fullAddress: value || null } })}/><Editable label={t.residentialAddress} value={data.residentialAddress.fullAddress} onChange={(value) => setData({ ...data, residentialAddress: { ...data.residentialAddress, fullAddress: value || null } })}/><Editable label={t.propertyAddress} value={data.propertyAddress.fullAddress} onChange={(value) => setData({ ...data, propertyAddress: { ...data.propertyAddress, fullAddress: value || null } })}/></div><h3 className="font-semibold">{t.classifications}</h3><div className="details mt-3">{data.documents.map((document) => <div key={`${document.id}-${document.filename}`}><dt>{document.category}</dt><dd>{document.filename}{document.reference ? ` · ${document.reference}` : ""}</dd></div>)}</div><h3 className="font-semibold">{t.finding}</h3><Findings rows={findings} language={language}/><section className="notice"><div><b>{t.evidence}</b><p className="mt-1">{analysis ? (language === "te" ? analysis.telugu : analysis.english) : fallbackExplanation(findings)}</p></div></section><ErrorNotice message={error} retry={() => requestSummary(data)} retryLabel={t.retry}/><label className="sample-option"><input type="checkbox" checked={confirmed} onChange={(event) => confirmEvidence(event.target.checked)}/>{t.confirm}</label><button className="primary ml-auto mt-4" disabled={!confirmed} onClick={() => setStage(3)}>{t.continue}</button></>}
+        {stage === 3 && data && <><h2>{t.final}</h2><section className="notice"><div><b>{t.assessment}</b><p className="mt-1">{analysis ? (language === "te" ? analysis.telugu : analysis.english) : fallbackExplanation(findings)}</p></div></section><p className="muted">{t.preliminary}</p>{blocked.length ? <section className="error"><span><b>{t.blocked}:</b> {blocked.map((finding) => finding.label).join(", ")}</span></section> : <p className="muted">{t.ready}</p>}<div className="actions"><button disabled={!confirmed || !!blocked.length} className={`approve ${decision === "approved" ? "selected" : ""}`} onClick={() => chooseDecision("approved")}><CheckCircle2 size={18}/>{t.approve}</button><button className={`return ${decision === "returned" ? "selected" : ""}`} onClick={() => chooseDecision("returned")}>{t.return}</button><button className={`reject ${decision === "rejected" ? "selected" : ""}`} onClick={() => chooseDecision("rejected")}>{t.reject}</button></div>{decision && <label className="mt-4">{t.message}<textarea value={message} onChange={(event) => setMessage(event.target.value)}/></label>}<button className="primary ml-auto mt-4" disabled={!decision || !message.trim() || saving} onClick={recordDecision}>{saving && <LoaderCircle className="animate-spin" size={17}/>} {saving ? t.saving : t.record}</button></>}
+      </div></section>
+      <section className="panel mt-5"><div className="flex items-center justify-between p-4"><h2 className="font-semibold">{t.recent}</h2><span className="text-sm text-slate-500">{visibleRecords.length}</span></div><div className="table-wrap"><table><thead><tr><th>{t.applicationId}</th><th>{t.applicant}</th><th>{t.service}</th><th>{t.status}</th><th>{t.updated}</th><th>{t.actions}</th></tr></thead><tbody>{visibleRecords.map((record) => <tr key={record.id}><td>{record.id.slice(0, 8)}</td><td>{record.data?.applicantName || t.unknown}</td><td>{record.data?.serviceNumber || t.unknown}</td><td><StatusBadge status={record.status} label={t[record.status]}/></td><td>{record.updatedAt}</td><td><div className="flex gap-2"><button className="secondary" onClick={() => openRecord(record)}>{t.viewEdit}</button>{record.message && <button className="secondary" aria-label={t.copy} onClick={() => navigator.clipboard.writeText(record.message || "")}><ClipboardCopy size={16}/></button>}<button className="secondary" aria-label={t.archive} onClick={() => archive(record.id)}><Archive size={16}/></button></div></td></tr>)}{!visibleRecords.length && <tr><td colSpan={6} className="text-center text-slate-500">{t.none}</td></tr>}</tbody></table></div></section>
+      <section className="history"><h2>{t.activeHistory}</h2>{selected?.history.length ? selected.history.map((item, index) => <p key={`${item.at}-${index}`}><span/> {item.at} — {t.event[item.event]}{item.event === "decision" && item.decision ? `: ${t[item.decision]}` : ""}{item.detail ? ` — ${item.detail}` : ""}</p>) : <p>{t.noActiveHistory}</p>}</section>
     </div>
-  );
+  </main>;
 }
+
+function Stat({ label, value }: { label: string; value: number }) { return <div className="stat"><p>{label}</p><b>{value}</b></div>; }
+function Editable({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string) => void }) { return <div><dt>{label}</dt><dd><input value={value || ""} onChange={(event) => onChange(event.target.value)}/></dd></div>; }
+function StatusBadge({ status, label }: { status: Status; label: string }) { return <span className={`status status-${status}`}>{label}</span>; }
+function ErrorNotice({ message, retry, retryLabel }: { message: string; retry: () => void; retryLabel: string }) { return message ? <div className="error"><span>{message}</span><button className="secondary" onClick={retry}>{retryLabel}</button></div> : null; }
+function Findings({ rows, language }: { rows: ReturnType<typeof evidenceFindings>; language: Language }) { const t = text[language]; const labels: Record<string, string> = { "Requested service": t.requestedService, "Reason for transfer": t.transferReason, "Application service number / bill": `${t.applicationService} / ${t.billService}`, "Proposed consumer / applicant": t.proposedConsumer, "Applicant / property purchaser": `${t.applicant} / ${t.propertyPurchaser}`, "Property / supply address": `${t.propertyAddress} / ${t.supplyAddress}`, "Residential address": t.residentialAddress, "Four required documents": t.classifications }; const states: Record<Finding, string> = { match: t.match, mismatch: t.mismatch, missing: t.missing, review: t.review }; return <div className="table-wrap mt-3"><table><thead><tr><th>{t.field}</th><th>{t.values}</th><th>{t.result}</th></tr></thead><tbody>{rows.map((row) => <tr key={row.label}><td>{labels[row.label] || row.label}</td><td>{row.left || "—"} / {row.right || "—"}</td><td><span className={row.state === "match" ? "match" : "mismatch"}>{states[row.state]}</span></td></tr>)}</tbody></table></div>; }

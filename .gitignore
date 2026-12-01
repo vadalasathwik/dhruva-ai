@@ -32,6 +32,19 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# Uploaded or locally obtained documents may contain personal information.
+/uploads/
+/private-documents/
+*.pdf
+*.jpg
+*.jpeg
+*.png
+!test-documents/**/*.pdf
+!test-documents/**/*.jpg
+!test-documents/**/*.jpeg
+!test-documents/**/*.png
 
 # vercel
 .vercel

@@ -1,0 +1,5 @@
+# Test documents are binary fixtures; do not run line-ending or whitespace transforms.
+*.pdf binary
+*.jpg binary
+*.jpeg binary
+*.png binary
